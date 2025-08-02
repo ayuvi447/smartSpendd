@@ -1,0 +1,132 @@
+// This block tells Prisma to generate a JS client we can use in our backend
+generator client {
+  provider = "prisma-client-js"
+}
+
+//  This block defines the database connection (PostgreSQL here)
+datasource db {
+  provider  = "postgresql"            // We're using PostgreSQL
+  url       = env("DATABASE_URL")     // Main DB connection string (from .env)
+  directUrl = env("DIRECT_URL")       // Optional, for direct Prisma studio connections
+}
+
+//
+//  USER MODEL: Stores user profile info
+//
+model User {
+  id           String     @id @default(uuid())         // Primary key, UUID auto-generated
+  clerkUserId  String     @unique                      // Unique ID from Clerk auth
+  email        String     @unique                      // Email must be unique
+  name         String?                                 // Optional full name
+  imageUrl     String?                                 // Optional profile picture
+
+  //  Relationships
+  transactions Transaction[]                           // One user => many transactions
+  accounts     Account[]                               // One user => many accounts
+  budgets      Budget[]                                // One user => one budget
+
+  createdAt    DateTime    @default(now())             // Timestamp of creation
+  updatedAt    DateTime    @updatedAt                  // Auto-updated on modification
+
+  @@map("users")                                       // Actual table name = "users"
+}
+
+//
+//  ACCOUNT MODEL: Tracks bank accounts of the user
+//
+model Account {
+  id           String        @id @default(uuid())      // Primary key
+  name         String                                     // Account name (like "HDFC Savings")
+  type         AccountType                               // Enum: CURRENT or SAVINGS
+  balance      Decimal       @default(0)                // Starting balance
+  isDefault    Boolean       @default(false)            // Is this the main/default account?
+
+  userId       String                                     // Foreign key to User
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+                                                          // If user deleted, this account will be deleted too
+
+  transactions Transaction[]                             // One account => many transactions
+
+  createdAt    DateTime      @default(now())            // Timestamp of creation
+  updatedAt    DateTime      @updatedAt                 // Auto-updated on modification
+
+  @@index([userId])                                      // Index for faster search by user
+  @@map("accounts")                                      // Table name = "accounts"
+}
+
+//
+//  TRANSACTION MODEL: Tracks all user expenses/income
+//
+model Transaction {
+  id                 String             @id @default(uuid())    // Primary key
+  type               TransactionType                            // INCOME or EXPENSE
+  amount             Decimal                                     // Amount spent/received
+  description        String?                                     // Optional description
+  date               DateTime                                    // Transaction date
+  category           String                                      // Category (like "Food", "Rent")
+  receiptUrl         String?                                     // Optional image URL of receipt
+
+  isRecurring        Boolean            @default(false)          // Is this a repeating transaction?
+  recurringInterval  RecurringInterval?                         // DAILY / WEEKLY / etc.
+  nextRecurringDate  DateTime?                                  // When next should it repeat
+  lastProcessed      DateTime?                                  // Last time it was processed
+  status             TransactionStatus  @default(COMPLETED)     // PENDING / COMPLETED / FAILED
+
+  userId             String
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  accountId          String
+  account            Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  @@index([userId])
+  @@index([accountId])
+  @@map("transactions")
+}
+
+//
+//  BUDGET MODEL: Defines the budget limit for a user
+//
+model Budget {
+  id             String     @id @default(uuid())        // Primary key
+  amount         Decimal                                // Budget amount
+  lastAlertSent  DateTime?                              // When was last alert sent (if any)
+
+  userId         String     @unique                     // One user => one budget only
+  user           User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  @@index([userId])
+  @@map("budgets")
+}
+
+//
+//  ENUMS — These are predefined constant values
+//
+
+enum TransactionType {
+  INCOME     // Money received
+  EXPENSE    // Money spent
+}
+
+enum AccountType {
+  CURRENT    // Current account
+  SAVINGS    // Savings account
+}
+
+enum TransactionStatus {
+  PENDING     // Yet to complete
+  COMPLETED   // Done
+  FAILED      // Something went wrong
+}
+
+enum RecurringInterval {
+  DAILY
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
